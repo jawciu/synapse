@@ -33,6 +33,17 @@ def _normalize_thread_id(thread_id: str | None, prefix: str) -> str:
     return thread_id or f"{prefix}-{uuid.uuid4()}"
 
 
+def _checkpoint_thread(thread_id: str, user_id: str | None) -> str:
+    """Checkpointer key for a client-supplied thread id.
+
+    The reflection graph is a process-wide singleton with one MemorySaver, so a
+    bare thread id would let any signed-in user resume (and read back) another
+    user's thread by sending its id. Prefixing the owner keeps each user's
+    threads in their own namespace. The client still sees the bare id.
+    """
+    return f"{user_id or 'anonymous'}::{thread_id}"
+
+
 def _normalize_reflection_source(source: str | None) -> str:
     if not source:
         return "app"
@@ -135,7 +146,7 @@ def run_reflection_pipeline(
             "user_id": user_id,
             "messages": [],
         },
-        config={"configurable": {"thread_id": active_thread}},
+        config={"configurable": {"thread_id": _checkpoint_thread(active_thread, user_id)}},
     )
     return {
         "thread_id": active_thread,
@@ -180,7 +191,7 @@ async def stream_reflection_pipeline(
                 "user_id": user_id,
                 "messages": [],
             },
-            config={"configurable": {"thread_id": active_thread}},
+            config={"configurable": {"thread_id": _checkpoint_thread(active_thread, user_id)}},
             version="v2",
         ):
             kind = event.get("event", "")
@@ -205,7 +216,7 @@ async def stream_reflection_pipeline(
                     "user_id": user_id,
                     "messages": [],
                 },
-                config={"configurable": {"thread_id": active_thread}},
+                config={"configurable": {"thread_id": _checkpoint_thread(active_thread, user_id)}},
             )
             final_result = result
     except Exception:
@@ -223,7 +234,7 @@ def run_chat(message: str, thread_id: str | None, user_id: str | None = None) ->
     chat_agent = _build_chat_agent_for_user(user_id)
     response = chat_agent.invoke(
         {"messages": [HumanMessage(content=message)]},
-        config={"configurable": {"thread_id": active_thread}},
+        config={"configurable": {"thread_id": _checkpoint_thread(active_thread, user_id)}},
     )
     messages = []
     for msg in response["messages"]:
@@ -259,7 +270,7 @@ async def stream_chat(message: str, thread_id: str | None, user_id: str | None =
         chat_agent = _build_chat_agent_for_user(user_id)
         async for event in chat_agent.astream_events(
             {"messages": [HumanMessage(content=message)]},
-            config={"configurable": {"thread_id": active_thread}},
+            config={"configurable": {"thread_id": _checkpoint_thread(active_thread, user_id)}},
             version="v2",
         ):
             kind = event["event"]

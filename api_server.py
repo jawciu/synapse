@@ -105,9 +105,9 @@ class ResetRequestResponse(BaseModel):
 # ── Data request/response models ──
 
 class ReflectionRequest(BaseModel):
-    reflection_text: str = Field(min_length=1)
-    daily_prompt: str | None = Field(default=None)
-    thread_id: str | None = Field(default=None)
+    reflection_text: str = Field(min_length=1, max_length=32000)
+    daily_prompt: str | None = Field(default=None, max_length=4096)
+    thread_id: str | None = Field(default=None, max_length=256)
     source: str | None = Field(default="app")
 
 
@@ -117,8 +117,8 @@ class ReflectionResponse(BaseModel):
 
 
 class AskRequest(BaseModel):
-    message: str = Field(min_length=1)
-    thread_id: str | None = Field(default=None)
+    message: str = Field(min_length=1, max_length=16000)
+    thread_id: str | None = Field(default=None, max_length=256)
 
 
 class AskResponse(BaseModel):
@@ -226,10 +226,24 @@ def get_prompt(user_id: str = Depends(get_current_user)) -> dict[str, str]:
     return {"prompt": daily_prompt()}
 
 
+def _identify_ai_user(request: Request, user_id: str = Depends(get_current_user)) -> str:
+    request.state.ai_user = user_id
+    return user_id
+
+
+def _ai_limit_key(request: Request) -> str:
+    return request.state.ai_user
+
+
+ai_limit = limiter.shared_limit("10/minute", scope="ai", key_func=_ai_limit_key)
+
+
 @app.post("/api/reflection", response_model=ReflectionResponse)
+@ai_limit
 def submit_reflection(
+    request: Request,
     payload: ReflectionRequest,
-    user_id: str = Depends(get_current_user),
+    user_id: str = Depends(_identify_ai_user),
 ) -> ReflectionResponse:
     try:
         graph_result = run_reflection_pipeline(
@@ -246,9 +260,11 @@ def submit_reflection(
 
 
 @app.post("/api/reflection/stream")
+@ai_limit
 async def submit_reflection_stream(
+    request: Request,
     payload: ReflectionRequest,
-    user_id: str = Depends(get_current_user),
+    user_id: str = Depends(_identify_ai_user),
 ) -> StreamingResponse:
     return StreamingResponse(
         stream_reflection_pipeline(
@@ -264,9 +280,11 @@ async def submit_reflection_stream(
 
 
 @app.post("/api/chat", response_model=AskResponse)
+@ai_limit
 def ask_graph(
+    request: Request,
     payload: AskRequest,
-    user_id: str = Depends(get_current_user),
+    user_id: str = Depends(_identify_ai_user),
 ) -> AskResponse:
     try:
         raw = run_chat(message=payload.message, thread_id=payload.thread_id, user_id=user_id)
@@ -281,9 +299,11 @@ def ask_graph(
 
 
 @app.post("/api/chat/stream")
+@ai_limit
 async def ask_graph_stream(
+    request: Request,
     payload: AskRequest,
-    user_id: str = Depends(get_current_user),
+    user_id: str = Depends(_identify_ai_user),
 ) -> StreamingResponse:
     return StreamingResponse(
         stream_chat(message=payload.message, thread_id=payload.thread_id, user_id=user_id),
