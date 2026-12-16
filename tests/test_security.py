@@ -167,3 +167,12 @@ def test_auth_transaction_cannot_report_success_after_database_failure(results):
     conn.query_raw.return_value = {"result": results}
     with pytest.raises(RuntimeError, match="Authentication transaction failed"):
         auth._auth_transaction(conn, "transaction", {})
+
+
+def test_reflection_threads_are_namespaced_per_user():
+    # The reflection graph shares one MemorySaver across users; the checkpoint
+    # key must differ for the same client-supplied thread id.
+    a = service._checkpoint_thread("reflection-session-1", "app_user:a")
+    b = service._checkpoint_thread("reflection-session-1", "app_user:b")
+    assert a != b
+    assert a.endswith("reflection-session-1")

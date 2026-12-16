@@ -32,6 +32,8 @@ audit = ["pip-audit>=2.9.0"]
 redis = ["redis>=5"]
 
 [tool.uv]
+# The SurrealDB adapter pins core to 1.1.x. Use the patched 1.x API.
+override-dependencies = ["langchain-core>=1.9.5,<2"]
 required-version = ">=0.13.4"
 
 [tool.pytest.ini_options]
